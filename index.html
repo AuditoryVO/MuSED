@@ -1,0 +1,710 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SED Musification (Chords & Scales)</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px;
+      background: #111318;
+      color: #f0f2f7;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+    .app {
+      max-width: 1120px;
+      margin: 0 auto;
+    }
+    h1 {
+      margin: 0 0 6px;
+      font-size: 1.5rem;
+      color: #2e88dd;
+    }
+    .subtitle {
+      margin: 0 0 18px;
+      color: #a4acc0;
+      font-size: 0.92rem;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      background: #1b1f29;
+      border: 1px solid #2e3546;
+      padding: 12px 14px;
+      border-radius: 8px;
+      margin-bottom: 14px;
+    }
+    .control-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    label {
+      font-size: 0.88rem;
+      color: #cfd6e6;
+    }
+    input[type="file"], select, input[type="number"] {
+      background: #262c3a;
+      color: #fff;
+      border: 1px solid #444d63;
+      border-radius: 5px;
+      padding: 6px 8px;
+      font-size: 0.85rem;
+    }
+    button {
+      background: #292f3e;
+      color: #fff;
+      border: 1px solid #2e88dd;
+      border-radius: 6px;
+      padding: 7px 14px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover:not(:disabled) {
+      background: #2e88dd;
+    }
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    button.active-mode {
+      background: #2e88dd;
+      border-color: #6baeff;
+    }
+    button#play-stop-btn.playing {
+      background: #2a88dd;
+      border-color: #6baeff;
+    }
+    .status-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 0.88rem;
+      color: #c7d0e4;
+      margin-bottom: 10px;
+    }
+    #status-text {
+      color: #6baeff;
+      font-weight: 600;
+    }
+    .canvas-wrap {
+      background: #161922;
+      border: 1px solid #2e3546;
+      border-radius: 8px;
+      padding: 10px;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 440px;
+      background: #0d1017;
+      border-radius: 6px;
+    }
+    .meta-box {
+      margin-top: 14px;
+      background: #1b1f29;
+      border: 1px solid #2e3546;
+      border-radius: 8px;
+      padding: 12px 14px;
+      font-size: 0.82rem;
+      color: #b4bdd2;
+      max-height: 150px;
+      overflow: auto;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <h1>MuSED</h1>
+    <p class="subtitle">Spectral Energy Distribution (SED) musification using musical chords and scales
+
+    <div class="toolbar">
+      <div class="control-group">
+        <label for="dat-file-input">Upload a SED (.dat file):</label>
+        <input type="file" id="dat-file-input" accept=".dat,.txt" />
+      </div>
+
+      <div class="control-group">
+        <label></label>
+        <button id="mode-toggle-btn" type="button" onclick="toggleMode()">Mode: Chord</button>
+      </div>
+
+      <div class="control-group">
+        <label></label>
+        <button id="play-stop-btn" type="button" onclick="togglePlayStop()" disabled>▶ Play</button>
+      </div>
+
+      <div class="control-group">
+        <label for="flux-col-select"></label>
+        <select id="flux-col-select" onchange="recomputeMapping()">
+          <option value="FluxMod" selected>FluxMod</option>
+          <option value="Obs.Flux">Obs.Flux</option>
+        </select>
+      </div>
+
+      <div class="control-group">
+        <label for="min-vel-input">Min. amplitude:</label>
+        <input type="number" id="min-vel-input" value="9" min="0" max="100" step="1" style="width: 68px;" onchange="recomputeMapping()" />
+      </div>
+
+      <div class="control-group">
+        <label for="step-ms-input">Steps (ms):</label>
+        <input type="number" id="step-ms-input" value="60" min="30" max="1000" step="10" style="width: 76px;" />
+      </div>
+
+      <div class="control-group">
+        <label for="scale-select"></label>
+        <select id="scale-select" onchange="recomputeMapping()">
+          <option value="MAJOR_PENTATONIC" selected>Major Pentatonic</option>
+          <option value="MINOR_PENTATONIC">Minor Pentatonic</option>
+          <option value="MAJOR">Major</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="status-bar">
+      <div id="status-text">Status: Upload a .dat file to begin.</div>
+      <div id="point-counter">Points: 0 (Audible: 0)</div>
+    </div>
+
+    <div class="canvas-wrap">
+      <canvas id="spectrum-canvas" width="1080" height="440"></canvas>
+    </div>
+
+    <div class="meta-box" id="meta-output">Metadata will appear here after loading a .dat file.</div>
+  </div>
+
+  <script>
+    // --- Musical Scales & Notebook Mapping Functions ---
+    const SCALES = {
+      MAJOR: [0, 2, 4, 5, 7, 9, 11],
+      MAJOR_PENTATONIC: [0, 2, 4, 7, 9],
+      MINOR_PENTATONIC: [0, 3, 5, 7, 10]
+    };
+
+    // Min-max normalization scaled to [a, b]
+    function normalizeArray(arr, minMag, maxMag, a, b) {
+      if (!Number.isFinite(minMag) || !Number.isFinite(maxMag) || maxMag === minMag) {
+        return arr.map(() => (a + b) / 2);
+      }
+      return arr.map((val) => a + ((val - minMag) * (b - a)) / (maxMag - minMag));
+    }
+
+    // Frequency (Hz) -> MIDI note number
+    function f2midi(frequencies) {
+      return frequencies.map((freq) => {
+        if (!freq || freq <= 0 || !Number.isFinite(freq)) return 60;
+        return Math.round(69 + 12 * Math.log2(freq / 440.0));
+      });
+    }
+
+    // Snap MIDI notes to scale across octaves (0..127)
+    function fitMidiToScale(midiNotes, root = 9, scaleIntervals = SCALES.MAJOR_PENTATONIC) {
+      if (!midiNotes || midiNotes.length === 0) return [];
+      const rootMod = ((Math.trunc(root) % 12) + 12) % 12;
+      const intervals = scaleIntervals.map((s) => ((s % 12) + 12) % 12);
+
+      const allowedSet = new Set();
+      for (let oct = -1; oct < 13; oct++) {
+        for (const interval of intervals) {
+          const midi = rootMod + interval + oct * 12;
+          if (midi >= 0 && midi <= 127) {
+            allowedSet.add(midi);
+          }
+        }
+      }
+      const allowed = Array.from(allowedSet).sort((a, b) => a - b);
+
+      return midiNotes.map((note) => {
+        let best = allowed[0];
+        let bestDiff = Math.abs(note - best);
+        for (let i = 1; i < allowed.length; i++) {
+          const diff = Math.abs(note - allowed[i]);
+          if (diff < bestDiff) {
+            bestDiff = diff;
+            best = allowed[i];
+          }
+        }
+        return Math.max(0, Math.min(127, Math.round(best)));
+      });
+    }
+
+    // --- .dat File Parser ---
+    function parseDatText(text) {
+      const metadata = {};
+      let headers = null;
+      const rows = [];
+
+      const lines = text.split(/\r?\n/);
+      for (const line of lines) {
+        const stripped = line.trim();
+        if (!stripped) continue;
+
+        if (stripped.includes("FilterID")) {
+          const rawHeaders = stripped.replace(/^#+/, "").trim().split(/\s+/);
+          const seen = {};
+          headers = rawHeaders.map((h) => {
+            if (Object.prototype.hasOwnProperty.call(seen, h)) {
+              seen[h] += 1;
+              return `${h}_${seen[h]}`;
+            }
+            seen[h] = 0;
+            return h;
+          });
+          continue;
+        }
+
+        if (stripped.startsWith("#")) {
+          const eqIdx = stripped.indexOf("=");
+          if (eqIdx !== -1) {
+            const key = stripped.slice(1, eqIdx).trim();
+            const val = stripped.slice(eqIdx + 1).trim();
+            metadata[key] = val;
+          }
+          continue;
+        }
+
+        if (stripped.startsWith("=")) continue;
+
+        const parts = stripped.split(/\s+/);
+        if (headers && parts.length >= headers.length) {
+          const obj = {};
+          for (let i = 0; i < headers.length; i++) {
+            const num = Number(parts[i]);
+            obj[headers[i]] = Number.isFinite(num) && parts[i] !== "---" ? num : parts[i];
+          }
+          rows.push(obj);
+        }
+      }
+
+      return { metadata, headers, rows };
+    }
+
+    // --- App State ---
+    let currentMode = "chord"; // "chord" | "scale"
+    let isPlaying = false;
+    let parsedData = null;
+    let mappedPoints = []; // { x, y, midiNote, velocity, audible, effectiveAmp }
+    let drawnCount = 0;
+    let chordHighlightActive = false;
+
+    let audioCtx = null;
+    let activeGraphNodes = [];
+    let scheduledTimers = [];
+
+    const canvas = document.getElementById("spectrum-canvas");
+    const ctx = canvas.getContext("2d");
+
+    function ensureAudioContext() {
+      if (!audioCtx) {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new AudioContextClass();
+      }
+      if (audioCtx.state === "suspended") {
+        audioCtx.resume();
+      }
+    }
+
+    function midiToFreq(midi) {
+      return 440.0 * Math.pow(2, (midi - 69) / 12.0);
+    }
+
+    // effectiveAmp is already gated (0 below threshold) and normalized 0..1 above threshold
+    function triggerPianoTone(midiNote, effectiveAmp, durationSec, polyphonyScale = 1.0) {
+      if (!effectiveAmp || effectiveAmp <= 0) return;
+
+      ensureAudioContext();
+      if (!audioCtx) return;
+
+      const clampedMidi = Math.max(12, Math.min(115, Math.round(midiNote)));
+      const freq = midiToFreq(clampedMidi);
+      const amp = Math.max(0.0, Math.min(1.0, effectiveAmp));
+      const now = audioCtx.currentTime;
+      const totalDur = Math.max(0.12, durationSec);
+
+      // Exponential/power curve gives low-flux points soft amplitude and high-flux points strong amplitude
+      const shapedAmp = Math.pow(amp, 1.5);
+      const peakGain = (0.008 + shapedAmp * 0.22) * polyphonyScale;
+
+      const masterGain = audioCtx.createGain();
+      masterGain.gain.setValueAtTime(0.0001, now);
+      masterGain.gain.linearRampToValueAtTime(Math.max(0.0002, peakGain), now + 0.006);
+      masterGain.gain.exponentialRampToValueAtTime(0.0001, now + totalDur);
+
+      const filter = audioCtx.createBiquadFilter();
+      filter.type = "lowpass";
+      const startCutoff = Math.min(14000, freq * (1.5 + amp * 6.0));
+      filter.frequency.setValueAtTime(startCutoff, now);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(120, freq * 1.1), now + totalDur);
+
+      filter.connect(masterGain);
+      masterGain.connect(audioCtx.destination);
+
+      const createdOscs = [];
+      const harmonics = [1, 2, 3, 4];
+      harmonics.forEach((harmonic, idx) => {
+        const osc = audioCtx.createOscillator();
+        const hGain = audioCtx.createGain();
+        osc.type = idx === 0 ? "triangle" : "sine";
+        const detuneFactor = harmonic + harmonic * harmonic * 0.0002;
+        osc.frequency.setValueAtTime(freq * detuneFactor, now);
+        hGain.gain.setValueAtTime(1.0 / Math.pow(idx + 1, 1.45), now);
+
+        osc.connect(hGain);
+        hGain.connect(filter);
+        osc.start(now);
+        osc.stop(now + totalDur + 0.02);
+        createdOscs.push(osc);
+      });
+
+      const entry = { oscs: createdOscs, filter, masterGain };
+      activeGraphNodes.push(entry);
+
+      createdOscs[0].onended = () => {
+        activeGraphNodes = activeGraphNodes.filter((n) => n !== entry);
+      };
+    }
+
+    function clearPlaybackTimersAndAudio() {
+      scheduledTimers.forEach((id) => {
+        clearTimeout(id);
+        clearInterval(id);
+      });
+      scheduledTimers = [];
+
+      activeGraphNodes.forEach(({ oscs, filter, masterGain }) => {
+        oscs.forEach((osc) => {
+          try {
+            osc.stop();
+            osc.disconnect();
+          } catch (e) {}
+        });
+        try {
+          filter.disconnect();
+          masterGain.disconnect();
+        } catch (e) {}
+      });
+      activeGraphNodes = [];
+      chordHighlightActive = false;
+    }
+
+    function setStatus(msg) {
+      document.getElementById("status-text").textContent = `Status: ${msg}`;
+    }
+
+    function toggleMode() {
+      stopPlayback(false);
+      currentMode = currentMode === "chord" ? "scale" : "chord";
+      const btn = document.getElementById("mode-toggle-btn");
+      btn.textContent = currentMode === "chord" ? "Mode: Chord" : "Mode: Scale";
+      btn.classList.toggle("active-mode", currentMode === "scale");
+      drawnCount = mappedPoints.length;
+      drawChart();
+      setStatus(`Switched to ${currentMode === "chord" ? "Chord" : "Scale"} mode.`);
+    }
+
+    function togglePlayStop() {
+      if (!mappedPoints.length) return;
+      if (isPlaying) {
+        stopPlayback(true);
+      } else {
+        startPlayback();
+      }
+    }
+
+    function startPlayback() {
+      if (!mappedPoints.length) return;
+      stopPlayback(false);
+      ensureAudioContext();
+
+      const audiblePoints = mappedPoints.filter((p) => p.audible);
+      if (audiblePoints.length === 0) {
+        setStatus("No points exceed the minimum velocity threshold; nothing to play.");
+        return;
+      }
+
+      isPlaying = true;
+      const playBtn = document.getElementById("play-stop-btn");
+      playBtn.textContent = "⏹ Stop";
+      playBtn.classList.add("playing");
+
+      if (currentMode === "chord") {
+        const chordDuration = 3.0;
+        const polyScale = Math.min(1.0, 6.0 / Math.max(1, audiblePoints.length));
+        setStatus(`Playing Piano Chord (${audiblePoints.length} audible notes) — Highlighting curve...`);
+
+        audiblePoints.forEach((pt) => {
+          triggerPianoTone(pt.midiNote, pt.effectiveAmp, chordDuration, polyScale);
+        });
+
+        drawnCount = mappedPoints.length;
+        let pulse = false;
+        const pulseTimer = setInterval(() => {
+          if (!isPlaying) {
+            clearInterval(pulseTimer);
+            return;
+          }
+          pulse = !pulse;
+          chordHighlightActive = pulse;
+          drawChart();
+        }, 280);
+        scheduledTimers.push(pulseTimer);
+
+        const endTimer = setTimeout(() => {
+          clearInterval(pulseTimer);
+          if (isPlaying) {
+            stopPlayback(false);
+            setStatus("Chord playback finished.");
+          }
+        }, chordDuration * 1000);
+        scheduledTimers.push(endTimer);
+
+      } else {
+        // Scale mode: same piano voice, drawing progressively in sync with each note
+        const stepMs = Math.max(30, Number(document.getElementById("step-ms-input").value) || 110);
+        const noteDurSec = Math.max(0.25, (stepMs / 1000.0) * 2.2);
+        drawnCount = 0;
+        drawChart();
+        setStatus(`Playing Piano Scale (0 / ${mappedPoints.length})...`);
+
+        mappedPoints.forEach((pt, idx) => {
+          const timerId = setTimeout(() => {
+            if (!isPlaying) return;
+            if (pt.audible) {
+              triggerPianoTone(pt.midiNote, pt.effectiveAmp, noteDurSec, 1.0);
+            }
+            drawnCount = idx + 1;
+            const noteInfo = pt.audible
+              ? `MIDI ${pt.midiNote}, Vel ${Math.round(pt.velocity)} (Amp ${Math.round(pt.effectiveAmp * 100)}%)`
+              : `Vel ${Math.round(pt.velocity)} — Muted (below threshold)`;
+            setStatus(`Playing Piano Scale (${drawnCount} / ${mappedPoints.length}) — ${noteInfo}`);
+            drawChart();
+          }, idx * stepMs);
+          scheduledTimers.push(timerId);
+        });
+
+        const finishTimer = setTimeout(() => {
+          if (isPlaying) {
+            stopPlayback(false);
+            setStatus("Scale playback finished.");
+          }
+        }, mappedPoints.length * stepMs + 250);
+        scheduledTimers.push(finishTimer);
+      }
+    }
+
+    function stopPlayback(announceStopped = true) {
+      isPlaying = false;
+      clearPlaybackTimersAndAudio();
+
+      const playBtn = document.getElementById("play-stop-btn");
+      playBtn.textContent = "▶ Play";
+      playBtn.classList.remove("playing");
+
+      drawnCount = mappedPoints.length;
+      drawChart();
+      if (announceStopped) {
+        setStatus("Playback stopped.");
+      }
+    }
+
+    function recomputeMapping() {
+      if (!parsedData || !parsedData.rows.length) return;
+
+      const rows = parsedData.rows;
+      const selectedFluxCol = document.getElementById("flux-col-select").value;
+      const scaleKey = document.getElementById("scale-select").value;
+      const rawMinVel = Number(document.getElementById("min-vel-input").value);
+      const minVelThreshold = Number.isFinite(rawMinVel) ? Math.max(1, Math.min(99, rawMinVel)) : 25;
+
+      const wavelengths = rows.map((r) => Number(r["Wavelength"]) || 0);
+      const obsFlux = rows.map((r) => Number(r["Obs.Flux"] ?? r["FluxMod"] ?? 0));
+      const modFlux = rows.map((r) => Number(r["FluxMod"] ?? r["Obs.Flux"] ?? 0));
+      const activeFlux = selectedFluxCol === "Obs.Flux" ? obsFlux : modFlux;
+
+      // Wavelength -> frequency -> MIDI notes (matching notebook)
+      const frequencies = wavelengths.map((w) => w / 20.0);
+      const rawMidi = f2midi(frequencies);
+      const scaledMidi = fitMidiToScale(rawMidi, 9, SCALES[scaleKey] || SCALES.MAJOR_PENTATONIC);
+
+      // Flux -> common min/max normalization -> MIDI velocity in [1, 100]
+      const allFlux = obsFlux.concat(modFlux).filter((v) => Number.isFinite(v));
+      const minMag = Math.min(...allFlux);
+      const maxMag = Math.max(...allFlux);
+      const velocities1to100 = normalizeArray(activeFlux, minMag, maxMag, 1, 100);
+
+      // Gate lower velocities so only points >= minVelThreshold sound, mapped 0..1 above the gate
+      const spanAboveGate = Math.max(1e-6, 100 - minVelThreshold);
+      mappedPoints = scaledMidi.map((midi, i) => {
+        const vel = velocities1to100[i];
+        const audible = vel >= minVelThreshold;
+        const effectiveAmp = audible ? Math.max(0.02, Math.min(1.0, (vel - minVelThreshold) / spanAboveGate)) : 0;
+        return {
+          x: midi,
+          y: vel,
+          midiNote: Math.max(0, midi - 12),
+          velocity: vel,
+          audible,
+          effectiveAmp
+        };
+      });
+
+      const audibleCount = mappedPoints.filter((p) => p.audible).length;
+      drawnCount = mappedPoints.length;
+      document.getElementById("point-counter").textContent =
+        `Points: ${mappedPoints.length} (Audible ≥ ${minVelThreshold}: ${audibleCount})`;
+      document.getElementById("play-stop-btn").disabled = mappedPoints.length === 0;
+      drawChart();
+    }
+
+    function drawChart() {
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      const padLeft = 62;
+      const padRight = 24;
+      const padTop = 36;
+      const padBottom = 52;
+      const plotW = w - padLeft - padRight;
+      const plotH = h - padTop - padBottom;
+
+      // Axes frame
+      ctx.strokeStyle = "#353e54";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(padLeft, padTop);
+      ctx.lineTo(padLeft, padTop + plotH);
+      ctx.lineTo(padLeft + plotW, padTop + plotH);
+      ctx.stroke();
+
+      // Axis labels
+      ctx.fillStyle = "#9aa4bc";
+      ctx.font = "12px system-ui, sans-serif";
+      ctx.fillText("Normalized Flux mapped to MIDI velocity (1–100)", padLeft, 20);
+      ctx.fillText("Wavelength mapped to scale-based MIDI notes", padLeft + plotW / 2 - 115, h - 14);
+
+      if (!mappedPoints.length) return;
+
+      const xs = mappedPoints.map((p) => p.x);
+      const minX = Math.min(...xs);
+      const maxX = Math.max(...xs);
+      const minY = 0;
+      const maxY = 100;
+
+      const xSpan = maxX - minX || 1;
+      const ySpan = maxY - minY || 1;
+
+      const toCanvasX = (val) => padLeft + ((val - minX) / xSpan) * plotW;
+      const toCanvasY = (val) => padTop + plotH - ((val - minY) / ySpan) * plotH;
+
+      // Y ticks & threshold line
+      const rawMinVel = Number(document.getElementById("min-vel-input").value);
+      const minVelThreshold = Number.isFinite(rawMinVel) ? Math.max(1, Math.min(99, rawMinVel)) : 25;
+      const gateY = toCanvasY(minVelThreshold);
+
+      ctx.save();
+      ctx.strokeStyle = "rgba(255, 159, 28, 0.45)";
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      ctx.moveTo(padLeft, gateY);
+      ctx.lineTo(padLeft + plotW, gateY);
+      ctx.stroke();
+      ctx.restore();
+
+      for (let tick = 0; tick <= 100; tick += 25) {
+        const ty = toCanvasY(tick);
+        ctx.fillStyle = "#7e88a1";
+        ctx.fillText(String(tick), 24, ty + 4);
+      }
+
+      const visibleCount = Math.min(drawnCount, mappedPoints.length);
+      if (visibleCount <= 0) return;
+
+      const isChordHighlighted = currentMode === "chord" && chordHighlightActive;
+
+      // Highlight glow in Chord mode (emphasizing audible points)
+      if (isChordHighlighted) {
+        ctx.save();
+        ctx.strokeStyle = "#000000";
+        ctx.lineWidth = 8;
+        ctx.shadowColor = "#000000";
+        ctx.shadowBlur = 18;
+        ctx.beginPath();
+        for (let i = 0; i < visibleCount; i++) {
+          const cx = toCanvasX(mappedPoints[i].x);
+          const cy = toCanvasY(mappedPoints[i].y);
+          if (i === 0) ctx.moveTo(cx, cy);
+          else ctx.lineTo(cx, cy);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Main curve line
+      ctx.strokeStyle = isChordHighlighted ? "#f0f2f7" : (currentMode === "chord" ? "#00a8ff" : "#00d4bf");
+      ctx.lineWidth = isChordHighlighted ? 3.5 : 2.2;
+      ctx.beginPath();
+      for (let i = 0; i < visibleCount; i++) {
+        const cx = toCanvasX(mappedPoints[i].x);
+        const cy = toCanvasY(mappedPoints[i].y);
+        if (i === 0) ctx.moveTo(cx, cy);
+        else ctx.lineTo(cx, cy);
+      }
+      ctx.stroke();
+
+      // Data points: audible points solid, muted/below-threshold points dim
+      for (let i = 0; i < visibleCount; i++) {
+        const pt = mappedPoints[i];
+        const cx = toCanvasX(pt.x);
+        const cy = toCanvasY(pt.y);
+
+        if (pt.audible) {
+          const radius = isChordHighlighted ? 5.5 : 3.2 + pt.effectiveAmp * 3.0;
+          ctx.fillStyle = isChordHighlighted ? "#ffffff" : (currentMode === "chord" ? "#8ec5ff" : "#5eead4");
+          ctx.beginPath();
+          ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.strokeStyle = "#5c667d";
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.arc(cx, cy, 3.0, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+    }
+
+    document.getElementById("dat-file-input").addEventListener("change", (event) => {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+
+      stopPlayback(false);
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const text = String(e.target.result || "");
+        parsedData = parseDatText(text);
+
+        const objName = parsedData.metadata["Object"] || file.name;
+        document.getElementById("meta-output").textContent =
+          `Loaded: ${file.name} (Object: ${objName})\n` +
+          JSON.stringify(parsedData.metadata, null, 2);
+
+        recomputeMapping();
+        const audibleCount = mappedPoints.filter((p) => p.audible).length;
+        setStatus(`Loaded "${objName}" (${mappedPoints.length} bands, ${audibleCount} audible).`);
+      };
+      reader.readAsText(file);
+    });
+
+    drawChart();
+  </script>
+</body>
+</html>
