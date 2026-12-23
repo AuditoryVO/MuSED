@@ -925,8 +925,8 @@
       // Axis labels
       ctx.fillStyle = "#9aa4bc";
       ctx.font = "12px system-ui, sans-serif";
-      ctx.fillText("Normalized Flux mapped to amplitude (0–100)", padLeft, 20);
-      ctx.fillText("Wavelength (log₁₀ scale)", padLeft + plotW / 2 - 62, h - 10);
+      ctx.fillText("Normalized Flux (mapped to amplitude)", padLeft, 20);
+      ctx.fillText("Wavelength [Å] (log scale mapped to MIDI note)", padLeft + plotW / 2 - 62, h - 10);
 
       // Y ticks & amplitude threshold line
       const rawMinVel = Number(document.getElementById("min-vel-input").value);
